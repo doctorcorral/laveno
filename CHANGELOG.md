@@ -1,3 +1,11 @@
+## Unreleased
+
+- [Bug Fix] `e1g1` / `e1c1` / `e8g8` / `e8c8` stay queen or rook slides when a
+  castling bit is still set but the king and rook are not on their home
+  squares. `Board.move/2` was rejecting those slides.
+- [Test] Regression coverage for the phantom-castle mate (a queen on e8 made
+  a knight mate look escapable) and for lookalike slides versus real castles.
+
 ## 0.8.0 [2026-09-10]
 
 - [Enhancement] Texel-tuned scales on the existing eval terms. Search

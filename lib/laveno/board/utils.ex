@@ -329,10 +329,8 @@ defmodule Laveno.Board.Utils do
   @doc """
   Validate a move using file/rank geometry and path clearance
   """
-  def valid_move?(board = %{castles: <<1::1, _::3>>}, <<"e1g1">>) do
-    if which_piece?(board, "e1") != :K or which_piece?(board, "h1") != :R do
-      false
-    else
+  def valid_move?(board = %{castles: <<1::1, _::3>>}, <<"e1g1">> = move) do
+    if castle_home?(board, move) do
       occ = occupancy_mask(board)
       empty = square_mask("f1") ||| square_mask("g1")
 
@@ -340,13 +338,14 @@ defmodule Laveno.Board.Utils do
         not square_attacked_by?(board, "e1", :black) and
         not square_attacked_by?(board, "f1", :black) and
         not square_attacked_by?(board, "g1", :black)
+    else
+      # A stale kingside right must not turn a queen or rook slide into an illegal castle.
+      valid_piece_move?(board, move)
     end
   end
 
-  def valid_move?(board = %{castles: <<_::1, 1::1, _::2>>}, <<"e1c1">>) do
-    if which_piece?(board, "e1") != :K or which_piece?(board, "a1") != :R do
-      false
-    else
+  def valid_move?(board = %{castles: <<_::1, 1::1, _::2>>}, <<"e1c1">> = move) do
+    if castle_home?(board, move) do
       occ = occupancy_mask(board)
       empty = square_mask("d1") ||| square_mask("c1") ||| square_mask("b1")
 
@@ -354,13 +353,13 @@ defmodule Laveno.Board.Utils do
         not square_attacked_by?(board, "e1", :black) and
         not square_attacked_by?(board, "d1", :black) and
         not square_attacked_by?(board, "c1", :black)
+    else
+      valid_piece_move?(board, move)
     end
   end
 
-  def valid_move?(board = %{castles: <<_::2, 1::1, _::1>>}, <<"e8g8">>) do
-    if which_piece?(board, "e8") != :k or which_piece?(board, "h8") != :r do
-      false
-    else
+  def valid_move?(board = %{castles: <<_::2, 1::1, _::1>>}, <<"e8g8">> = move) do
+    if castle_home?(board, move) do
       occ = occupancy_mask(board)
       empty = square_mask("f8") ||| square_mask("g8")
 
@@ -368,13 +367,13 @@ defmodule Laveno.Board.Utils do
         not square_attacked_by?(board, "e8", :white) and
         not square_attacked_by?(board, "f8", :white) and
         not square_attacked_by?(board, "g8", :white)
+    else
+      valid_piece_move?(board, move)
     end
   end
 
-  def valid_move?(board = %{castles: <<_::3, 1::1>>}, <<"e8c8">>) do
-    if which_piece?(board, "e8") != :k or which_piece?(board, "a8") != :r do
-      false
-    else
+  def valid_move?(board = %{castles: <<_::3, 1::1>>}, <<"e8c8">> = move) do
+    if castle_home?(board, move) do
       occ = occupancy_mask(board)
       empty = square_mask("d8") ||| square_mask("c8") ||| square_mask("b8")
 
@@ -382,6 +381,8 @@ defmodule Laveno.Board.Utils do
         not square_attacked_by?(board, "e8", :white) and
         not square_attacked_by?(board, "d8", :white) and
         not square_attacked_by?(board, "c8", :white)
+    else
+      valid_piece_move?(board, move)
     end
   end
 
@@ -418,7 +419,9 @@ defmodule Laveno.Board.Utils do
     end
   end
 
-  def valid_move?(board, <<c1::8, r1::8, c2::8, r2::8>>) do
+  def valid_move?(board, <<_::32>> = move), do: valid_piece_move?(board, move)
+
+  defp valid_piece_move?(board, <<c1::8, r1::8, c2::8, r2::8>>) do
     file_from = c1 - @offset_column
     rank_from = r1 - @offset_row
     file_to   = c2 - @offset_column
@@ -688,22 +691,41 @@ defmodule Laveno.Board.Utils do
 
   # King move masks are one square; castling must be injected separately
   # so the engine can play O-O / O-O-O in tournament games.
-  # Only emit the castle encodings when the rights bit is set. If rights
-  # are gone, `valid_move?("e1g1")` falls through to a rook/queen slide
-  # and would inject the opponent's piece as a "castle".
+  # Emit a castle only when the rights bit is set and the king and rook are
+  # still home. `valid_move?/2` also accepts a queen or rook slide on these
+  # four strings, so a bare `valid_move?` check would list that slide twice
+  # (and, on 0.5.0, would replay it as a phantom castle).
   defp castle_moves(%{active_color: <<0::1>>, castles: <<k::1, q::1, _::2>>} = board) do
     Enum.filter([{k, "e1g1"}, {q, "e1c1"}], fn {bit, mv} ->
-      bit == 1 and valid_move?(board, mv)
+      bit == 1 and castle_home?(board, mv) and valid_move?(board, mv)
     end)
     |> Enum.map(&elem(&1, 1))
   end
 
   defp castle_moves(%{active_color: <<1::1>>, castles: <<_::2, k::1, q::1>>} = board) do
     Enum.filter([{k, "e8g8"}, {q, "e8c8"}], fn {bit, mv} ->
-      bit == 1 and valid_move?(board, mv)
+      bit == 1 and castle_home?(board, mv) and valid_move?(board, mv)
     end)
     |> Enum.map(&elem(&1, 1))
   end
+
+  defp castle_home?(board, "e1g1") do
+    which_piece?(board, "e1") == :K and which_piece?(board, "h1") == :R
+  end
+
+  defp castle_home?(board, "e1c1") do
+    which_piece?(board, "e1") == :K and which_piece?(board, "a1") == :R
+  end
+
+  defp castle_home?(board, "e8g8") do
+    which_piece?(board, "e8") == :k and which_piece?(board, "h8") == :r
+  end
+
+  defp castle_home?(board, "e8c8") do
+    which_piece?(board, "e8") == :k and which_piece?(board, "a8") == :r
+  end
+
+  defp castle_home?(_board, _move), do: false
 
   def union_mask(%{bb: bb}, pieces) do
     Enum.reduce(pieces, 0, fn piece, union_bb ->
