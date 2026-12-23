@@ -1,5 +1,10 @@
-## Unreleased
+## 0.9.0 [2026-12-23]
 
+- [Bug Fix] `halfmove_clock` is the real fifty-move ply count, and
+  `fullmove_number` starts at 1 and increments only after Black moves.
+  `fifty` mirrors `halfmove_clock`. FEN load stores both clocks as given
+  instead of `rem(halfmove, 2)`. The legacy minimax PV is sliced from the
+  move list rather than from those counters.
 - [Bug Fix] `e1g1` / `e1c1` / `e8g8` / `e8c8` stay queen or rook slides when a
   castling bit is still set but the king and rook are not on their home
   squares. `Board.move/2` was rejecting those slides.

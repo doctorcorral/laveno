@@ -7,7 +7,7 @@ defmodule Laveno.Board do
             active_color: <<0::1>>,
             en_passant: nil,
             halfmove_clock: 0,
-            fullmove_number: 0,
+            fullmove_number: 1,
             fifty: 0,
             hist: [],
             game_over: false,
@@ -60,6 +60,8 @@ defmodule Laveno.Board do
 
   # Special-case castling only when the king and rook are still on the home squares.
   # Otherwise fall through so a two-square king walk is not forced as O-O / O-O-O.
+  # Castling is a quiet non-pawn ply: `increment_count/1` advances halfmove/fifty
+  # and the fullmove number only after Black.
   def move(board = %__MODULE__{}, <<"e1g1">> = move) do
     if Utils.which_piece?(board, "e1") == :K and Utils.which_piece?(board, "h1") == :R do
       board
@@ -72,7 +74,7 @@ defmodule Laveno.Board do
       |> increment_count()
       |> flip_active_color()
       |> log_move(move)
-      |> record_draw_state(board, :inc)
+      |> record_draw_state(board)
     else
       do_normal_move(board, move)
     end
@@ -90,7 +92,7 @@ defmodule Laveno.Board do
       |> increment_count()
       |> flip_active_color()
       |> log_move(move)
-      |> record_draw_state(board, :inc)
+      |> record_draw_state(board)
     else
       do_normal_move(board, move)
     end
@@ -108,7 +110,7 @@ defmodule Laveno.Board do
       |> increment_count()
       |> flip_active_color()
       |> log_move(move)
-      |> record_draw_state(board, :inc)
+      |> record_draw_state(board)
     else
       do_normal_move(board, move)
     end
@@ -126,7 +128,7 @@ defmodule Laveno.Board do
       |> increment_count()
       |> flip_active_color()
       |> log_move(move)
-      |> record_draw_state(board, :inc)
+      |> record_draw_state(board)
     else
       do_normal_move(board, move)
     end
@@ -135,22 +137,23 @@ defmodule Laveno.Board do
   # Special-case pawn promotion moves with explicit promotion piece
   def move(board, <<c1::8, r1::8, c2::8, r2::8, promo::8>> = move) do
     from_square = <<c1::8, r1::8>>
-    to_square   = <<c2::8, r2::8>>
+    to_square = <<c2::8, r2::8>>
     piece = Utils.which_piece?(board, from_square)
 
     with true <- Utils.valid_move?(board, move),
          true <- right_turn?(board, piece) do
-      promo_piece = case {piece, promo} do
-        {:P, ?q} -> :Q
-        {:P, ?r} -> :R
-        {:P, ?b} -> :B
-        {:P, ?n} -> :N
-        {:p, ?q} -> :q
-        {:p, ?r} -> :r
-        {:p, ?b} -> :b
-        {:p, ?n} -> :n
-        _ -> piece
-      end
+      promo_piece =
+        case {piece, promo} do
+          {:P, ?q} -> :Q
+          {:P, ?r} -> :R
+          {:P, ?b} -> :B
+          {:P, ?n} -> :N
+          {:p, ?q} -> :q
+          {:p, ?r} -> :r
+          {:p, ?b} -> :b
+          {:p, ?n} -> :n
+          _ -> piece
+        end
 
       board
       |> update_castling_rights(piece, from_square, to_square)
@@ -161,7 +164,7 @@ defmodule Laveno.Board do
       |> reset_halfmove_clock()
       |> flip_active_color()
       |> log_move(move)
-      |> record_draw_state(board, :reset)
+      |> record_draw_state(board)
     else
       _ -> {:error, "invalid move"}
     end
@@ -194,10 +197,10 @@ defmodule Laveno.Board do
       |> clear_square(to_square)
       |> place_piece(piece, to_square)
       |> proc_en_passant(piece, move)
-      |> (if is_pawn_move or is_capture, do: &reset_halfmove_clock/1, else: &increment_count/1).()
+      |> if(is_pawn_move or is_capture, do: &reset_halfmove_clock/1, else: &increment_count/1).()
       |> flip_active_color()
       |> log_move(move)
-      |> record_draw_state(board, if(is_pawn_move or is_capture or is_ep, do: :reset, else: :inc))
+      |> record_draw_state(board)
     else
       _ -> {:error, "invalid move"}
     end
@@ -219,8 +222,6 @@ defmodule Laveno.Board do
         Utils.which_piece?(board, to) != nil or
           (piece in [:P, :p] and board.en_passant == to)
 
-      fifty_op = if piece in [:P, :p] or is_capture, do: :reset, else: :inc
-
       board
       |> update_castling_rights(piece, from, to)
       |> Map.put(:bb, Utils.apply_pseudo(board, move))
@@ -231,7 +232,7 @@ defmodule Laveno.Board do
           else: &increment_count/1
       )
       |> flip_active_color()
-      |> record_draw_state(board, fifty_op)
+      |> record_draw_state(board)
     end
   end
 
@@ -257,29 +258,41 @@ defmodule Laveno.Board do
     Map.get(board, :fifty, 0) >= 100 or :lists.member(rep_key(board), Map.get(board, :hist, []))
   end
 
-  defp record_draw_state(new, old, :reset) do
-    %{new | fifty: 0, hist: [rep_key(old) | Map.get(old, :hist, [])]}
+  # `fifty` mirrors `halfmove_clock` for `draw?/1`. Clock helpers set both;
+  # copy halfmove again so a move path cannot leave the fields apart.
+  defp record_draw_state(new, old) do
+    %{new | fifty: new.halfmove_clock, hist: [rep_key(old) | Map.get(old, :hist, [])]}
   end
 
-  defp record_draw_state(new, old, :inc) do
-    %{new | fifty: Map.get(old, :fifty, 0) + 1, hist: [rep_key(old) | Map.get(old, :hist, [])]}
+  @doc """
+  Count one quiet non-pawn ply (including castling) on the fifty-move clock.
+
+  `halfmove_clock` may be any non-negative integer. `fifty` is set to the
+  same value. `fullmove_number` increments only when Black has just moved.
+  Callers flip the side afterwards, so `active_color` is still the mover.
+  """
+  def increment_count(board = %{halfmove_clock: half}) when is_integer(half) and half >= 0 do
+    %{board | halfmove_clock: half + 1, fifty: half + 1}
+    |> bump_fullmove_after_black()
   end
 
-  def increment_count(board = %{halfmove_clock: 0}) do
-    %{board | halfmove_clock: 1}
+  @doc """
+  Clear the fifty-move clock after a pawn move, capture, en passant, or promotion.
+
+  Accepts any non-negative `halfmove_clock`. `fifty` is cleared with it.
+  `fullmove_number` increments only when Black has just moved.
+  """
+  def reset_halfmove_clock(board = %{halfmove_clock: half}) when is_integer(half) and half >= 0 do
+    %{board | halfmove_clock: 0, fifty: 0}
+    |> bump_fullmove_after_black()
   end
 
-  def increment_count(board = %{halfmove_clock: 1, fullmove_number: fullmn}) do
-    %{board | halfmove_clock: 0, fullmove_number: fullmn + 1}
+  defp bump_fullmove_after_black(board = %{active_color: <<1::1>>, fullmove_number: full})
+       when is_integer(full) do
+    %{board | fullmove_number: full + 1}
   end
 
-  def reset_halfmove_clock(board = %{halfmove_clock: 0, fullmove_number: fullmn}) do
-    %{board | fullmove_number: fullmn + 1}
-  end
-
-  def reset_halfmove_clock(board = %{halfmove_clock: 1, fullmove_number: fullmn}) do
-    %{board | halfmove_clock: 0, fullmove_number: fullmn + 1}
-  end
+  defp bump_fullmove_after_black(board), do: board
 
   def proc_castle(board = %{castles: <<_::2, kq::2>>}, :K) do
     %{board | castles: <<0::2, kq::2>>}
@@ -341,7 +354,7 @@ defmodule Laveno.Board do
           50 -> board |> set_en_passant(<<c2::8, r1 + 1::8>>)
           55 -> board |> set_en_passant(<<c2::8, r1 - 1::8>>)
           # fallback for unexpected ranks: clear en passant
-          _  -> %{board | en_passant: nil}
+          _ -> %{board | en_passant: nil}
         end
 
       false ->
