@@ -43,7 +43,7 @@ defmodule Laveno.Fen do
       |> Board.set_active_color(normalize_color(active))
       |> apply_castling(castling)
       |> apply_en_passant(ep)
-      |> Map.put(:halfmove_clock, rem(max(half, 0), 2))
+      |> Map.put(:halfmove_clock, max(half, 0))
       |> Map.put(:fullmove_number, max(full, 1))
       |> Map.put(:fifty, max(half, 0))
       |> Map.put(:hist, [])
@@ -96,7 +96,7 @@ defmodule Laveno.Fen do
             {acc, file}
 
           true ->
-            square = <<(?a + file), (?0 + rank)>>
+            square = <<?a + file, ?0 + rank>>
             {Board.place_piece(acc, String.to_atom(ch), square), file + 1}
         end
       end)
