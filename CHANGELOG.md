@@ -1,4 +1,4 @@
-## Unreleased
+## 0.9.0 [2026-12-23]
 
 - [Bug Fix] `halfmove_clock` is the real fifty-move ply count, and
   `fullmove_number` starts at 1 and increments only after Black moves.

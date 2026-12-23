@@ -5,11 +5,11 @@ It includes board representation, game state management and valid moves generati
 A finder is a game play brain to actually play a game.
 It has UCI support, which enables using a chess GUI to interact with the engine.
 
-**0.8.0** Texel-tunes the six eval terms (more material and PeSTO, less
-mobility and pawn structure) so search uses the mix that held 52.0/80
-at 800 ms. Default weights stay score-identical to the unweighted
-module sum. Also scores mobility, pawn structure, hanging pieces,
-repetition, fifty-move, and stalemate as before.
+**0.9.0** makes `halfmove_clock` the real fifty-move count and starts
+`fullmove_number` at 1, incrementing it only after Black moves, as in
+FEN. Also keeps queen and rook slides legal when a castling bit is
+stale, and keeps the Texel-tuned eval, mobility, pawn structure,
+hanging pieces, repetition, fifty-move, and stalemate scoring as before.
 
 Laveno exposes a handy API for each of it's components.
 
@@ -77,7 +77,7 @@ by adding `laveno` to your list of dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:laveno, "~> 0.8.0"}
+    {:laveno, "~> 0.9.0"}
   ]
 end
 ```
